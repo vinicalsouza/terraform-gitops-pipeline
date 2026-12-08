@@ -1,0 +1,103 @@
+# Pipeline GitOps de Terraform com GitHub Actions
+#
+# Fluxo:
+#   - Pull Request mexendo em infra/**  -> job "plan":
+#       fmt -> init -> validate -> plan (nada é aplicado; é a revisão)
+#   - Push na branch main               -> job "apply":
+#       init -> validate -> plan -> apply automático (GitOps)
+#
+# Autenticação na AWS por OIDC (OpenID Connect), SEM access key salva:
+# o GitHub Actions pede um token temporário e assume a IAM Role indicada
+# no secret AWS_ROLE_ARN. A configuração da role está no README.md.
+
+name: Terraform GitOps
+
+on:
+  pull_request:
+    paths:
+      - "infra/**"
+      - ".github/workflows/terraform.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "infra/**"
+
+# Permissões mínimas do token do GitHub:
+#   id-token: write  -> necessário para pedir o token OIDC à AWS
+#   contents: read   -> fazer checkout do repositório
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_VERSION: "1.9.8"
+  AWS_REGION: "us-east-1"
+  TF_IN_AUTOMATION: "true"
+
+defaults:
+  run:
+    working-directory: infra
+
+jobs:
+  plan:
+    name: Plan (Pull Request)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Autenticar na AWS via OIDC (sem access key)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Instalar o Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Conferir formatação (terraform fmt)
+        run: terraform fmt -check -recursive
+
+      - name: Inicializar (terraform init)
+        run: terraform init -input=false
+
+      - name: Validar (terraform validate)
+        run: terraform validate
+
+      - name: Planejar (terraform plan)
+        run: terraform plan -input=false -no-color
+
+  apply:
+    name: Apply (push na main)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Environment "production": permite exigir aprovação manual nas
+    # configurações do repositório antes do apply, se desejado.
+    environment: production
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Autenticar na AWS via OIDC (sem access key)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Instalar o Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Inicializar (terraform init)
+        run: terraform init -input=false
+
+      - name: Validar (terraform validate)
+        run: terraform validate
+
+      - name: Aplicar (terraform apply)
+        run: terraform apply -input=false -auto-approve
