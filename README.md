@@ -108,3 +108,8 @@ permissões mínimas (`contents: read` + `id-token: write`).
 cd infra
 terraform destroy
 ```
+
+
+---
+
+© 2026 Vinícius Almendanha de Souza / Forja Tech — Todos os Direitos Reservados. Este repositório é uma demonstração de portfólio. O produto completo — pacote organizado com os projetos, guia prático e licença de uso para projetos próprios e de clientes — é o kit "Terraform AWS na Prática", disponível nas lojas oficiais. É proibida a revenda ou redistribuição do kit.
